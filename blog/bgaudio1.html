@@ -1,0 +1,122 @@
+<!--
+* Focus Mixer
+* Copyright (c) 2026 AliceIndex. All rights reserved.
+* Unauthorized copying of this file, via any medium is strictly prohibited.
+-->
+
+<!DOCTYPE html>
+<html lang="ja">
+
+<head>
+    <!-- base info -->
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <!-- page info -->
+    <title>ブラウザで環境音が止まる・鳴らない理由と対処法 | Focus Mixer 開発ブログ</title>
+    <meta name="description" content="環境音サイトで音が止まったり、最初から鳴らなかったりする原因を、ブラウザの自動再生ポリシーや省電力の仕組みから解説します。Focus Mixer開発者の視点で、利用者側の対処法と開発者側の工夫も紹介します。">
+    <link rel="canonical" href="https://focusmixer.com/blog/bgaudio1.html">
+
+    <!-- for OGP -->
+    <meta property="og:title" content="ブラウザで環境音が止まる・鳴らない理由と対処法 | Focus Mixer 開発ブログ">
+    <meta property="og:description" content="環境音サイトで音が止まったり、最初から鳴らなかったりする原因を、ブラウザの自動再生ポリシーや省電力の仕組みから解説します。Focus Mixer開発者の視点で、利用者側の対処法と開発者側の工夫も紹介します。">
+    <meta property="og:url" content="https://focusmixer.com/blog/bgaudio1.html">
+    <meta property="og:type" content="article">
+    <meta property="og:image" content="https://focusmixer.com/assets/images/og-image.png">
+    <meta name="author" content="AliceIndex">
+    <meta property="article:author" content="AliceIndex">
+    <meta property="article:published_time" content="2026-12-16T00:00:00Z">
+
+    <script type="application/ld+json">
+    {"@context": "https://schema.org", "@type": "Article", "headline": "ブラウザで環境音が止まる・鳴らない理由と対処法", "description": "環境音サイトで音が止まったり、最初から鳴らなかったりする原因を、ブラウザの自動再生ポリシーや省電力の仕組みから解説します。Focus Mixer開発者の視点で、利用者側の対処法と開発者側の工夫も紹介します。", "datePublished": "2026-12-16T00:00:00Z", "author": {"@type": "Person", "name": "AliceIndex", "url": "https://focusmixer.com/jp/about/"}, "publisher": {"@type": "Organization", "name": "Focus Mixer", "url": "https://focusmixer.com/"}, "mainEntityOfPage": "https://focusmixer.com/blog/bgaudio1.html"}
+    </script>
+
+    <!-- style sheets -->
+    <link rel="stylesheet" href="/static/style/style.css?v=b358353">
+    <link rel="stylesheet" href="/static/style/blog.css?v=b358353">
+
+    <!-- icons -->
+    <link rel="icon" type="image/png" href="/assets/images/favicon-96x96.png" sizes="96x96" />
+    <link rel="icon" type="image/svg+xml" href="/assets/images/favicon.svg" />
+    <link rel="shortcut icon" href="/assets/images/favicon.ico" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/assets/images/apple-touch-icon.png" />
+    <meta name="apple-mobile-web-app-title" content="FocusMixer" />
+    <link rel="manifest" href="/assets/images/site.webmanifest" />
+
+    <!-- scripts -->
+    <script src="/static/script/theme.js"></script>
+
+    <!-- adsense -->
+    <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-7365336492579910"
+        crossorigin="anonymous"></script>
+</head>
+
+<body class="about-page">
+    <header>
+        <a href="https://focusmixer.com/jp/" class="link-btn">
+            <h1>Focus Mixer</h1>
+        </a>
+        <button id="theme-toggle" class="theme-btn">☀️ Light</button>
+    </header>
+
+    <main>
+        <article class="about-section">
+            <h1>ブラウザで環境音が止まる・鳴らない理由と対処法</h1>
+            <p class="article-meta">著者: <a href="/jp/about/" class="inline-link">AliceIndex</a> ／ 公開日: 2026-12-16</p>
+            <div class="article-content">
+                <h2>「さっきまで鳴っていたのに止まった」は珍しくない</h2>
+<p><a href="/jp/">Focus Mixer</a>は、ポモドーロタイマーと12種類の環境音を組み合わせたWebツールです。音の再生にはWeb Audio APIを使い、ブラウザの中で複数の音を重ねて流しています。インストール不要で開いてすぐ使えるのがWebツールの良さですが、その代わり、音の再生はブラウザやOSのルールに強く左右されます。</p>
+<p>実際、Focus MixerのFAQにも「ブラウザのタブを長時間バックグラウンドにしていると、省電力機能により音が一時停止することがあります」「スマートフォンの場合は画面が消灯するとオーディオが停止する場合があります」と書いています。これは不具合というより、ブラウザが意図的に行っている制御です。この記事では、環境音が止まる・鳴らない主な理由を整理し、利用者としてできる対処法と、開発者側でできる工夫を分けて紹介します。</p>
+<h2>理由1: 自動再生ポリシーで、最初から音が出ない</h2>
+<p>現在の主要なブラウザには「自動再生ポリシー」があります。ページを開いただけで音が鳴り始めることを防ぐ仕組みで、音を出すには、クリックやタップ、キー入力といったユーザーの操作が原則として必要です。突然大きな音が鳴るサイトを防ぐための、利用者保護のルールです。</p>
+<p>Web Audio APIでは、音の再生を管理する<code>AudioContext</code>という仕組みを使います。ユーザーの操作より前に<code>AudioContext</code>を作成すると、その状態は<code>suspended</code>（一時停止）になり、音源を用意しても音は出ません。操作のタイミングで<code>resume()</code>を呼んで再開して初めて、<code>running</code>状態になって音が流れます。</p>
+<p>つまり「ページを開いたのに音が鳴らない」場面の多くは、まだ再生開始の操作がブラウザに伝わっていない状態です。環境音サイトでは、音のボタンを押すこと自体がその操作になるため、通常はボタンを押せば鳴ります。逆に、ページを再読み込みした直後や、ブックマークから開いた直後は、改めてボタンを押し直す必要があります。自動再生の詳しい条件は、MDNの<a href="https://developer.mozilla.org/en-US/docs/Web/Media/Guides/Autoplay">メディアとWeb Audio APIの自動再生ガイド</a>にまとまっています。</p>
+<h2>理由2: バックグラウンドタブの省電力で止まる</h2>
+<p>作業中に別のタブへ切り替えたり、ウィンドウを最小化したりすると、そのタブは「バックグラウンド」になります。ブラウザはバッテリーやCPUを節約するため、見えていないタブの処理を間引きます。たとえば<code>setTimeout</code>や<code>setInterval</code>といったタイマー処理は実行間隔が制限され、画面描画のための処理は止まります。</p>
+<p>音を再生中のタブは比較的優遇されることが多いものの、長時間放置されたり、端末が省電力モードに入ったり、メモリが不足したりすると、タブ自体が凍結・破棄されて音が止まることがあります。タブに戻ったときにページが再読み込みされるのは、この破棄が起きたサインです。Focus MixerのFAQで「タブをアクティブにして再度再生ボタンを押してください」と案内しているのは、こうした状態から復帰するための手順です。</p>
+<h2>理由3: スマートフォンの画面消灯とサイレント設定</h2>
+<p>スマートフォンでは制約がさらに強くなります。画面が消灯すると、多くのブラウザではWebページの音声再生が止まります。音楽アプリのようなネイティブアプリはバックグラウンド再生の仕組みを使えますが、ブラウザのタブは同じ扱いを受けられるとは限りません。</p>
+<p>また、iPhoneのサイレントモード（消音モード）や、端末の音量設定がゼロになっている場合も、Webページの音だけが聞こえないことがあります。イヤホンやBluetooth機器に音が出力先として切り替わっているケースも含め、「サイトの問題」と決めつける前に、端末側の設定を確認する価値があります。</p>
+<h2>理由4: ブラウザやOSのバージョンによる違い</h2>
+<p>同じWeb Audio APIでも、ブラウザやOSのバージョンによって挙動が変わることがあります。Focus Mixerでも、iPadOS 17.xのiPadで音が再生されないという問題がGitHubのIssue #20として報告され、現在も未解決のまま残っています。開発者としては、特定の環境でだけ再現する問題は、手元に同じ端末とOSバージョンがないと原因の切り分けが難しく、報告をいただいてもすぐには直せないことがあります。</p>
+<p>こうした事例があるため、「自分の環境で鳴らない」と感じたら、ブラウザ名とバージョン、端末名、OSのバージョンを添えて開発者に伝えると、調査の大きな助けになります。Focus Mixerへの連絡先は<a href="/jp/about/">運営者情報ページ</a>にまとめています。</p>
+<h2>利用者としてできる対処法</h2>
+<p>音が止まった・鳴らないときは、次の順番で試してみてください。</p>
+<ol>
+<li><strong>タブを前面に戻し、再生ボタンを押し直す</strong>: バックグラウンドで一時停止した音は、タブをアクティブにしてボタンを押し直すことで再開できる場合が多いです。</li>
+<li><strong>ページを再読み込みしてからボタンを押す</strong>: タブが破棄されていたり、状態がおかしくなっていたりする場合は、再読み込みが確実です。再読み込み後は自動再生ポリシーのため、改めてボタンを押す必要があります。</li>
+<li><strong>画面消灯を避ける</strong>: スマートフォンでは、画面の自動消灯を長めに設定するか、ときどき画面に触れて消灯を防ぐと、再生が途切れにくくなります。ただしバッテリー消費とのトレードオフです。</li>
+<li><strong>端末側の音量と消音設定を確認する</strong>: サイレントモード、メディア音量、Bluetoothの出力先を確認してください。他のアプリで音が出るかどうかも切り分けになります。</li>
+<li><strong>別のブラウザで試す</strong>: 特定のブラウザやバージョン固有の問題かどうかを切り分けられます。</li>
+</ol>
+<h2>開発者側の工夫</h2>
+<p>開発者側でも、できる範囲で対策をしています。代表的なものは次の3つです。</p>
+<p>第一に、<strong>ユーザー操作のタイミングで<code>AudioContext</code>を再開すること</strong>です。再生ボタンのクリックイベントの中で<code>state</code>を確認し、<code>suspended</code>であれば<code>resume()</code>を呼ぶのが、自動再生ポリシーに沿った基本形です。MDNの<a href="https://developer.mozilla.org/en-US/docs/Web/API/Web_Audio_API/Best_practices">Web Audio APIのベストプラクティス</a>でも「ユーザー操作の中でコンテキストを作成または再開する」ことが推奨されています。Web Audio APIの全体像は<a href="https://developer.mozilla.org/ja/docs/Web/API/Web_Audio_API/Using_Web_Audio_API">ウェブオーディオAPIの使用</a>が参考になります。</p>
+<p>第二に、<strong>タイマーをWeb Workerで動かすこと</strong>です。Focus Mixerのポモドーロタイマーは、画面表示用のメインスレッドではなく、Web Worker（timerWorker.js）側で時間を数えています。バックグラウンドタブではメインスレッドのタイマー処理が間引かれるため、通常の<code>setInterval</code>で1秒ごとに数える方式だと、表示が遅れたり終了通知がずれたりしやすくなります。Workerに分けることで、その影響を受けにくくしています。ただし、Workerを使ってもOSやブラウザによるタブの凍結・破棄までは防げません。</p>
+<p>第三に、<strong>止まったときに復帰しやすくすること</strong>です。ブラウザの省電力制御そのものを無効化することはできないため、「タブを前面に戻して押し直せば再開できる」状態を保ち、FAQで手順を案内することが現実的な対策になります。</p>
+<h2>まとめ</h2>
+<p>ブラウザで環境音が止まる・鳴らない理由は、主に自動再生ポリシー、バックグラウンドタブの省電力、スマートフォンの画面消灯や消音設定、そしてブラウザ・OSのバージョン差に整理できます。多くはブラウザやOSが利用者を守るための仕組みであり、サイト側だけで完全に回避することはできません。</p>
+<p>それでも、タブを前面に戻して再生ボタンを押し直す、再読み込みする、画面消灯を避けるといった対処で、たいていの場合は再開できます。Focus Mixerを使う際も、まずはこの手順をお試しください。環境音そのものの選び方については、<a href="/blog/soundmsk.html">サウンドマスキングの記事</a>もあわせてご覧ください。</p>
+            </div>
+        </article>
+
+        <section class="about-section">
+            <p><a href="/blog/index.html" class="link-btn">← 記事一覧に戻る</a></p>
+        </section>
+    </main>
+
+    <footer class="about-section page-footer">
+        <nav class="footer-nav">
+            <a href="https://focusmixer.com/jp/" class="link-btn">Home</a>
+            <a href="/jp/about/" class="link-btn">About</a>
+            <a href="/jp/#howto" class="link-btn">使い方</a>
+            <a href="/jp/contact.html" class="link-btn">Contact</a>
+            <a href="/jp/privacy-policy/" class="link-btn">Privacy Policy</a>
+            <a href="/news/index.html" class="link-btn">News</a>
+        </nav>
+        <p class="footer-copy">© 2026 Focus Mixer All rights reserved.</p>
+    </footer>
+
+</body>
+
+</html>
