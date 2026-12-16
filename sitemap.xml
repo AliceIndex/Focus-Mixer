@@ -130,6 +130,12 @@
     <priority>0.7</priority>
   </url>
   <url>
+    <loc>https://focusmixer.com/news/update202612.html</loc>
+    <lastmod>2026-12-16</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.7</priority>
+  </url>
+  <url>
     <loc>https://focusmixer.com/privacy-policy/</loc>
     <xhtml:link rel="alternate" hreflang="en" href="https://focusmixer.com/privacy-policy/" />
     <xhtml:link rel="alternate" hreflang="ja" href="https://focusmixer.com/jp/privacy-policy/" />
