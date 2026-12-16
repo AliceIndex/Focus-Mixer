@@ -160,6 +160,8 @@ def process_section(section_dir):
         title = meta.get('title', 'Untitled')
         pub_date = meta.get('pubDate', '')
         date_str = format_date(pub_date)
+        updated_str = format_date(meta.get('updatedDate', ''))
+        updated_line = f' ／ 更新日: {updated_str}' if updated_str else ''
         excerpt = make_excerpt(body)
         description = meta.get('description', excerpt)
         tags = meta.get('tags', [])
@@ -174,6 +176,7 @@ def process_section(section_dir):
             'title': escape_html(title),
             'description': escape_html(description),
             'date': escape_html(date_str),
+            'updatedLine': escape_html(updated_line),
             'pubDate': escape_html(pub_date),
             'uid': escape_html(uid),
             'content': body_html,

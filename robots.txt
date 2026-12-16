@@ -4,3 +4,5 @@ Allow: /
 Sitemap: https://focusmixer.com/sitemap.xml
 
 Disallow: /cdn-cgi/
+Disallow: /blog/article_template.html
+Disallow: /news/article_template.html

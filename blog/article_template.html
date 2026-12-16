@@ -23,7 +23,13 @@
     <meta property="og:url" content="https://focusmixer.com/blog/{{uid}}.html">
     <meta property="og:type" content="article">
     <meta property="og:image" content="https://focusmixer.com/assets/images/og-image.png">
+    <meta name="author" content="AliceIndex">
+    <meta property="article:author" content="AliceIndex">
     <meta property="article:published_time" content="{{pubDate}}">
+
+    <script type="application/ld+json">
+    {"@context": "https://schema.org", "@type": "Article", "headline": "{{title}}", "description": "{{description}}", "datePublished": "{{pubDate}}", "author": {"@type": "Person", "name": "AliceIndex", "url": "https://focusmixer.com/jp/about/"}, "publisher": {"@type": "Organization", "name": "Focus Mixer", "url": "https://focusmixer.com/"}, "mainEntityOfPage": "https://focusmixer.com/blog/{{uid}}.html"}
+    </script>
 
     <!-- style sheets -->
     <link rel="stylesheet" href="/static/style/style.css?v=b358353">
@@ -56,7 +62,7 @@
     <main>
         <article class="about-section">
             <h1>{{title}}</h1>
-            <p class="article-meta">{{date}}</p>
+            <p class="article-meta">著者: <a href="/jp/about/" class="inline-link">AliceIndex</a> ／ 公開日: {{date}}{{updatedLine}}</p>
             <div class="article-content">
                 {{content}}
             </div>
