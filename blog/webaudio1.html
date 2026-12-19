@@ -1,0 +1,119 @@
+<!--
+* Focus Mixer
+* Copyright (c) 2026 AliceIndex. All rights reserved.
+* Unauthorized copying of this file, via any medium is strictly prohibited.
+-->
+
+<!DOCTYPE html>
+<html lang="ja">
+
+<head>
+    <!-- base info -->
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <!-- page info -->
+    <title>Web Audio APIで環境音ミキサーを作った話：12音源の同時再生と、ブラウザとの付き合い方 | Focus Mixer 開発ブログ</title>
+    <meta name="description" content="ポモドーロタイマー＋環境音ミキサーFocus Mixerの開発者が、Web Audio APIで12種類の環境音を重ねて鳴らす仕組みと、自動再生ポリシーやSafari対策で実際に困った点を紹介します。">
+    <link rel="canonical" href="https://focusmixer.com/blog/webaudio1.html">
+
+    <!-- for OGP -->
+    <meta property="og:title" content="Web Audio APIで環境音ミキサーを作った話：12音源の同時再生と、ブラウザとの付き合い方 | Focus Mixer 開発ブログ">
+    <meta property="og:description" content="ポモドーロタイマー＋環境音ミキサーFocus Mixerの開発者が、Web Audio APIで12種類の環境音を重ねて鳴らす仕組みと、自動再生ポリシーやSafari対策で実際に困った点を紹介します。">
+    <meta property="og:url" content="https://focusmixer.com/blog/webaudio1.html">
+    <meta property="og:type" content="article">
+    <meta property="og:image" content="https://focusmixer.com/assets/images/og-image.png">
+    <meta name="author" content="AliceIndex">
+    <meta property="article:author" content="AliceIndex">
+    <meta property="article:published_time" content="2026-12-19T00:00:00Z">
+
+    <script type="application/ld+json">
+    {"@context": "https://schema.org", "@type": "Article", "headline": "Web Audio APIで環境音ミキサーを作った話：12音源の同時再生と、ブラウザとの付き合い方", "description": "ポモドーロタイマー＋環境音ミキサーFocus Mixerの開発者が、Web Audio APIで12種類の環境音を重ねて鳴らす仕組みと、自動再生ポリシーやSafari対策で実際に困った点を紹介します。", "datePublished": "2026-12-19T00:00:00Z", "author": {"@type": "Person", "name": "AliceIndex", "url": "https://focusmixer.com/jp/about/"}, "publisher": {"@type": "Organization", "name": "Focus Mixer", "url": "https://focusmixer.com/"}, "mainEntityOfPage": "https://focusmixer.com/blog/webaudio1.html"}
+    </script>
+
+    <!-- style sheets -->
+    <link rel="stylesheet" href="/static/style/style.css?v=b358353">
+    <link rel="stylesheet" href="/static/style/blog.css?v=b358353">
+
+    <!-- icons -->
+    <link rel="icon" type="image/png" href="/assets/images/favicon-96x96.png" sizes="96x96" />
+    <link rel="icon" type="image/svg+xml" href="/assets/images/favicon.svg" />
+    <link rel="shortcut icon" href="/assets/images/favicon.ico" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/assets/images/apple-touch-icon.png" />
+    <meta name="apple-mobile-web-app-title" content="FocusMixer" />
+    <link rel="manifest" href="/assets/images/site.webmanifest" />
+
+    <!-- scripts -->
+    <script src="/static/script/theme.js"></script>
+
+    <!-- adsense -->
+    <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-7365336492579910"
+        crossorigin="anonymous"></script>
+</head>
+
+<body class="about-page">
+    <header>
+        <a href="https://focusmixer.com/jp/" class="link-btn">
+            <h1>Focus Mixer</h1>
+        </a>
+        <button id="theme-toggle" class="theme-btn">☀️ Light</button>
+    </header>
+
+    <main>
+        <article class="about-section">
+            <h1>Web Audio APIで環境音ミキサーを作った話：12音源の同時再生と、ブラウザとの付き合い方</h1>
+            <p class="article-meta">著者: <a href="/jp/about/" class="inline-link">AliceIndex</a> ／ 公開日: 2026-12-19</p>
+            <div class="article-content">
+                <h2>作りたかったもの</h2>
+<p><a href="/jp/">Focus Mixer</a>は、ポモドーロタイマーと環境音ミキサーを一画面にまとめたWebツールです。雨音、焚き火、波打ち際、野鳥、カフェ、電車内、ホワイトノイズなど12種類の音があり、それぞれの音量スライダーを上げ下げして、好きな組み合わせを重ねて流せます。フレームワークは使わず、素のHTML/CSS/JavaScript（ES Modules）で書いています。音まわりのコードは<code>audioController.js</code>という1ファイル、約250行に収まっています。</p>
+<p>この記事では、その中身を開発者の視点で紹介します。Web Audio APIの一般論ではなく、「環境音を何種類も重ねて、止まらずに流し続ける」ために実際にどう書いたか、どこで困ったかの記録です。</p>
+<h2>基本形：音ごとに「再生機」と「音量つまみ」を持つ</h2>
+<p>Web Audio APIでは、音の流れをノードの接続として組み立てます。Focus Mixerの構成はシンプルで、音源ごとに次の2つを持ちます。</p>
+<ul>
+<li><code>AudioBufferSourceNode</code>：デコード済みの音源データをループ再生する「再生機」</li>
+<li><code>GainNode</code>：その音だけの音量を決める「つまみ」</li>
+</ul>
+<p>12音源分のGainNodeはすべて、最終的な出力先へ接続されています。スライダーを動かすと、対応するGainNodeの値を書き換えるだけです。音量が0より大きくなった時点で初めて再生機を作って<code>start()</code>し、0に戻したら<code>stop()</code>して捨てます。<code>AudioBufferSourceNode</code>は一度止めると再利用できない仕様なので、「鳴らすたびに新しく作る」のが正しい付き合い方です。</p>
+<p>音量の変更には<code>gain.value</code>への直接代入ではなく、<code>setTargetAtTime(目標値, 現在時刻, 0.05)</code>を使っています。値を瞬時に切り替えると「プチッ」というクリックノイズが出るため、約50ミリ秒かけて滑らかに追従させるためです。スライダーを勢いよく動かしても耳障りにならないのは、この一行のおかげです。</p>
+<h2>音源の読み込み：最初に全部デコードする、という選択</h2>
+<p>音源ファイルはOgg形式で、12ファイル合計で約6MBあります。初期化のタイミングで全ファイルを<code>fetch</code>し、<code>decodeAudioData</code>でメモリ上の波形データに展開してから再生に使います。</p>
+<p>この方式の良い点は、再生開始後の動作が安定することです。ループ再生の継ぎ目でネットワーク待ちが発生せず、スライダーを上げた瞬間に音が出ます。環境音は「鳴り続けていること」が価値なので、途切れにくさを優先しました。</p>
+<p>一方で弱点もはっきりしています。初期化では12ファイルすべての読み込みとデコードが終わるまで待つため、回線が遅い環境では、最初にスライダーを上げてから音が鳴り始めるまで時間がかかることがあります。これは実際にGitHubのIssue #4として報告されている問題で、「必要な音だけ先に読み込む」「読み込み中であることを画面に出す」といった改善の余地が残っています。全部先読みは単純で安定しますが、初回体験とのトレードオフです。</p>
+<h2>自動再生ポリシーとの付き合い方</h2>
+<p>ブラウザには、ユーザーの操作なしに音を鳴らすことを防ぐ自動再生ポリシーがあります。<code>AudioContext</code>を作成した直後は<code>suspended</code>（一時停止）状態のことがあり、クリックやタップといった操作のタイミングで<code>resume()</code>を呼ぶ必要があります。</p>
+<p>Focus Mixerでは、スライダーを操作した時点でAudioContextがなければ初期化し、<code>suspended</code>であれば<code>resume()</code>を呼ぶようにしています。「音量を上げる」という操作そのものが再生開始の意思表示になるため、利用者に追加のボタンを押させる必要がありません。詳しい仕組みは、別記事<a href="/blog/bgaudio1.html">「ブラウザで環境音が止まる・鳴らない理由と対処法」</a>でも解説しています。</p>
+<h2>一番困ったのはSafariのバックグラウンド再生</h2>
+<p>実装で最も手間がかかったのは、Safariで画面ロックやバックグラウンド時に音が止まってしまう問題でした。Web Audio APIの出力だけでは、ブラウザに「メディア再生中」と認識されにくく、省電力制御で止められてしまうことがあります。</p>
+<p>現在の対策は、出力経路を少し遠回りさせる方法です。Web Audioの出力を<code>MediaStreamDestination</code>に集め、そのストリームを非表示の<code>&lt;audio&gt;</code>要素の<code>srcObject</code>に渡して再生します。こうするとブラウザからは通常のメディア再生に見え、AudioContextが生き延びやすくなります。あわせて、ほぼ無音に近い微小なノイズを常時流して「再生中」の状態を維持したり、30秒の微小ノイズWAVを生成して別の<code>&lt;audio&gt;</code>要素で流し、Chromeのメディアコントロールに検出させたりしています。Media Session APIで再生・一時停止のハンドラも登録しています。</p>
+<p>正直なところ、これは仕様で保証された方法ではなく、各ブラウザの挙動に合わせた工夫の積み重ねです。実際、iPadOS 17.xのiPadで音が再生されない問題（Issue #20）は現在も未解決で、手元に同じ環境がないと切り分けが難しいのが実情です。</p>
+<h2>タイマーはWeb Workerで数える</h2>
+<p>ポモドーロタイマーの秒数カウントは、画面表示と同じメインスレッドではなく、Web Worker（<code>timerWorker.js</code>、約30行）で動かしています。バックグラウンドタブではメインスレッドのタイマー処理が間引かれるため、<code>setInterval</code>で1秒ずつ数える方式だと表示や終了通知がずれやすくなります。</p>
+<p>Worker側では「終了時刻」を保持し、現在時刻との差から残り秒数を計算して送り返します。間引きで実行が遅れても、次に動いた時点で正しい残り時間に追いつける方式です。ただし、OSやブラウザがタブ自体を凍結・破棄してしまえば、Workerでも防げません。</p>
+<h2>プリセットはlocalStorageに保存するだけ</h2>
+<p>よく使う音量の組み合わせは、ブラウザの<code>localStorage</code>にJSONで保存しています。サーバーもアカウントも不要で、同じブラウザで開き直せば復元できます。逆に、別の端末とは共有できません。個人用ツールとしては十分だと判断していますが、「自分のブレンドをURLで共有したい」という要望が出てきたら、音量をURLパラメータに載せる方法が次の候補になります。</p>
+<h2>まとめ</h2>
+<p>環境音ミキサーの核は、「音ごとに再生機と音量つまみを持ち、ループ再生して重ねる」という素直な構成です。難しさは音そのものよりも、自動再生ポリシー、省電力制御、ブラウザごとの差異といった「鳴らし続けるための環境」との付き合い方にありました。</p>
+<p>Web Audio APIの基礎はMDNの<a href="https://developer.mozilla.org/ja/docs/Web/API/Web_Audio_API/Using_Web_Audio_API">ウェブオーディオAPIの使用</a>が参考になります。Focus Mixerの実装は<a href="https://github.com/AliceIndex/Focus-Mixer">GitHub</a>で公開しているので、興味があれば<code>static/script/audioController.js</code>を覗いてみてください。運営者については<a href="/jp/about/">運営者情報ページ</a>にまとめています。</p>
+            </div>
+        </article>
+
+        <section class="about-section">
+            <p><a href="/blog/index.html" class="link-btn">← 記事一覧に戻る</a></p>
+        </section>
+    </main>
+
+    <footer class="about-section page-footer">
+        <nav class="footer-nav">
+            <a href="https://focusmixer.com/jp/" class="link-btn">Home</a>
+            <a href="/jp/about/" class="link-btn">About</a>
+            <a href="/jp/#howto" class="link-btn">使い方</a>
+            <a href="/jp/contact.html" class="link-btn">Contact</a>
+            <a href="/jp/privacy-policy/" class="link-btn">Privacy Policy</a>
+            <a href="/news/index.html" class="link-btn">News</a>
+        </nav>
+        <p class="footer-copy">© 2026 Focus Mixer All rights reserved.</p>
+    </footer>
+
+</body>
+
+</html>
