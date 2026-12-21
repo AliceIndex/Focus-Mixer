@@ -29,9 +29,11 @@ const AudioContextClass = window.AudioContext || window.webkitAudioContext;
 
 let audioCtx = null;
 let streamDest = null;
+let initPromise = null;
 const audioBuffers = {};
 const audioSources = {};
 const gainNodes = {};
+const soundLoadPromises = {};
 
 let mediaSessionPlayHandler = null;
 let mediaSessionPauseHandler = null;
@@ -80,8 +82,34 @@ streamOutputEl.setAttribute('webkit-playsinline', '');
 streamOutputEl.style.display = 'none';
 document.body.appendChild(streamOutputEl);
 
-export async function initAudio() {
-    if (audioCtx) return;
+// [Issue 4] 音源ごとに読み込みを分離する。従来は initAudio() が12音源
+// （合計約6.2MB）の fetch + decodeAudioData 完了まで待つため、最初に
+// 触ったスライダーの音が全音源の読み込み完了まで鳴らなかった。
+// 読み込み中は同じ Promise を共有し、二重 fetch を防ぐ。
+function loadSound(sound) {
+    if (!soundLoadPromises[sound.id]) {
+        soundLoadPromises[sound.id] = (async () => {
+            try {
+                const response = await fetch(`/assets/sounds/${sound.file}`);
+                const arrayBuffer = await response.arrayBuffer();
+                audioBuffers[sound.id] = await audioCtx.decodeAudioData(arrayBuffer);
+
+                const gainNode = audioCtx.createGain();
+                gainNode.gain.value = 0;
+                gainNode.connect(streamDest);
+                gainNodes[sound.id] = gainNode;
+            } catch (e) {
+                console.error(`Sound load failed: ${sound.id}`, e);
+                delete soundLoadPromises[sound.id];
+            }
+        })();
+    }
+    return soundLoadPromises[sound.id];
+}
+
+export function initAudio() {
+    if (initPromise) return initPromise;
+    initPromise = (async () => {
     audioCtx = new AudioContextClass();
 
     // [Issue 15] Web Audio 出力を MediaStreamDestination 経由で stream-output 要素にルーティング
@@ -103,29 +131,24 @@ export async function initAudio() {
     noiseSource.connect(streamDest);
     noiseSource.start(0);
 
-    const loadPromises = SOUND_LIST.map(async (sound) => {
-        try {
-            const response = await fetch(`/assets/sounds/${sound.file}`);
-            const arrayBuffer = await response.arrayBuffer();
-            audioBuffers[sound.id] = await audioCtx.decodeAudioData(arrayBuffer);
-
-            const gainNode = audioCtx.createGain();
-            gainNode.gain.value = 0;
-            gainNode.connect(streamDest);
-            gainNodes[sound.id] = gainNode;
-        } catch (e) {
-            console.error(`Sound load failed: ${sound.id}`, e);
-        }
-    });
-    await Promise.all(loadPromises);
+    // 全音源の読み込みはバックグラウンドで開始するが、完了は待たない。
+    // 実際に必要になった音源は loadSound() の共有 Promise で待つ。
+    SOUND_LIST.forEach((sound) => { loadSound(sound); });
 
     await audioCtx.resume();
     updateMediaSessionMetadata();
+    })();
+    return initPromise;
 }
 
 export async function handleVolumeInput(e, id) {
-    if (!audioCtx) await initAudio();
+    await initAudio();
     if (audioCtx.state === 'suspended') audioCtx.resume();
+
+    // この音源の読み込みだけを待つ。読み込み中に別のスライダーを
+    // 触っても、従来のように gainNodes 未生成で握り潰されない。
+    const sound = SOUND_LIST.find((s) => s.id === id);
+    if (sound) await loadSound(sound);
 
     const volume = e.target.value / 100;
     if (!gainNodes[id]) return;
@@ -146,8 +169,16 @@ export async function handleVolumeInput(e, id) {
     updateWakeLock();
 }
 
-export function applyVolumeFromPreset(id, volume) {
+export async function applyVolumeFromPreset(id, volume) {
+    await initAudio();
+    const sound = SOUND_LIST.find((s) => s.id === id);
+    if (sound) await loadSound(sound);
     if (!gainNodes[id]) return;
+
+    // 読み込み待ちの間にユーザーがスライダーを動かした／ミュートした場合は、
+    // 古いプリセット値で上書きしない（スライダーの現在値を正とする）。
+    const input = document.querySelector(`input[data-sound="${id}"]`);
+    if (input && Number(input.value) / 100 !== volume) return;
 
     gainNodes[id].gain.setTargetAtTime(volume, audioCtx.currentTime, 0.05);
 
