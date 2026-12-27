@@ -86,13 +86,43 @@ document.body.appendChild(streamOutputEl);
 // （合計約6.2MB）の fetch + decodeAudioData 完了まで待つため、最初に
 // 触ったスライダーの音が全音源の読み込み完了まで鳴らなかった。
 // 読み込み中は同じ Promise を共有し、二重 fetch を防ぐ。
+// [Issue 20] Ogg Vorbis 対応は Safari 18.4 / iOS・iPadOS 18.4 /
+// macOS 15.4 以降。それ以前の Apple 環境では decodeAudioData が拒否する。
+// ダウンロード前に対応コーデックを判定し、非対応環境は最初から
+// 同名の AAC (.m4a) を取得する。判定が外れた場合の保険として、
+// Ogg のデコード失敗時にも AAC へフォールバックする。
+// Ogg が鳴る環境は従来どおりで、AAC の priming によるループ継ぎ目の
+// 影響を受けない。
+let preferredExtension = null;
+function detectPreferredExtension() {
+    if (preferredExtension) return preferredExtension;
+    const probe = document.createElement('audio');
+    const canOgg = probe.canPlayType('audio/ogg; codecs="vorbis"');
+    preferredExtension = canOgg ? '.ogg' : '.m4a';
+    return preferredExtension;
+}
+
+async function fetchAndDecode(file) {
+    const response = await fetch(`/assets/sounds/${file}`);
+    if (!response.ok) throw new Error(`HTTP ${response.status}: ${file}`);
+    const arrayBuffer = await response.arrayBuffer();
+    return audioCtx.decodeAudioData(arrayBuffer);
+}
+
 function loadSound(sound) {
     if (!soundLoadPromises[sound.id]) {
         soundLoadPromises[sound.id] = (async () => {
             try {
-                const response = await fetch(`/assets/sounds/${sound.file}`);
-                const arrayBuffer = await response.arrayBuffer();
-                audioBuffers[sound.id] = await audioCtx.decodeAudioData(arrayBuffer);
+                const ext = detectPreferredExtension();
+                const primaryFile = sound.file.replace(/\.ogg$/, ext);
+                try {
+                    audioBuffers[sound.id] = await fetchAndDecode(primaryFile);
+                } catch (primaryError) {
+                    if (ext === '.m4a') throw primaryError;
+                    const aacFile = sound.file.replace(/\.ogg$/, '.m4a');
+                    console.warn(`Ogg decode failed, falling back to AAC: ${sound.id}`, primaryError);
+                    audioBuffers[sound.id] = await fetchAndDecode(aacFile);
+                }
 
                 const gainNode = audioCtx.createGain();
                 gainNode.gain.value = 0;
