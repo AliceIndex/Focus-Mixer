@@ -307,10 +307,19 @@ export function updateMediaSessionMetadata() {
         playSilentTrack();
         if (mediaSessionPlayHandler) mediaSessionPlayHandler();
     });
-    navigator.mediaSession.setActionHandler('pause', () => {
+    const pauseFromPlayer = () => {
         if (mediaSessionPauseHandler) mediaSessionPauseHandler();
         suspendContext();
-    });
+        // [Issue 40] 無音トラックとストリーム出力も止めないと、
+        // OSプレイヤーが再生中のまま残って消せない。
+        silentTrackEl.pause();
+        streamOutputEl.pause();
+        navigator.mediaSession.playbackState = 'paused';
+    };
+    navigator.mediaSession.setActionHandler('pause', pauseFromPlayer);
+    try {
+        navigator.mediaSession.setActionHandler('stop', pauseFromPlayer);
+    } catch (e) { /* stop 未対応環境では無視 */ }
 }
 
 // [Issue 40] 実際に鳴っている音源がある間は、メディアセッションを
