@@ -172,6 +172,12 @@ export function initAudio() {
 }
 
 export async function handleVolumeInput(e, id) {
+    // [Issue 40] ユーザージェスチャのうちにメディア要素を再生し、
+    // OSのプレイヤー表示とバックグラウンド再生を成立させる。
+    // 以前はタイマー開始時にしか silent-track を再生しておらず、
+    // スライダーだけ上げた場合はプレイヤーが表示されなかった。
+    playSilentTrack();
+    if ('mediaSession' in navigator && !navigator.mediaSession.metadata) updateMediaSessionMetadata();
     await initAudio();
     if (audioCtx.state === 'suspended') audioCtx.resume();
 
@@ -196,6 +202,7 @@ export async function handleVolumeInput(e, id) {
         audioSources[id].stop();
         audioSources[id] = null;
     }
+    syncMediaSessionWithPlayback();
     updateWakeLock();
 }
 
@@ -223,6 +230,7 @@ export async function applyVolumeFromPreset(id, volume) {
         audioSources[id].stop();
         audioSources[id] = null;
     }
+    syncMediaSessionWithPlayback();
     updateWakeLock();
 }
 
@@ -244,6 +252,7 @@ export function muteAll() {
             audioSources[id] = null;
         }
     });
+    syncMediaSessionWithPlayback();
     updateWakeLock();
 }
 
@@ -302,6 +311,17 @@ export function updateMediaSessionMetadata() {
         if (mediaSessionPauseHandler) mediaSessionPauseHandler();
         suspendContext();
     });
+}
+
+// [Issue 40] 実際に鳴っている音源がある間は、メディアセッションを
+// playing に保ち、silent-track / stream-output の再生も維持する。
+function syncMediaSessionWithPlayback() {
+    if (isAudioPlaying()) {
+        playSilentTrack();
+        setMediaSessionPlaybackState('playing');
+    } else {
+        setMediaSessionPlaybackState('paused');
+    }
 }
 
 export function setMediaSessionPlaybackState(state) {
