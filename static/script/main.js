@@ -34,7 +34,7 @@ import {
     getIsFocusMode
 } from './timerController.js';
 
-const CURRENT_VERSION = 'ab0a237';
+const CURRENT_VERSION = 'ffa4e0a';
 
 document.addEventListener('DOMContentLoaded', () => {
 
